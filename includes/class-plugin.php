@@ -58,10 +58,16 @@ final class Wheels_Elementor_Plugin {
         wp_enqueue_script(
             'wheels-elementor-frontend',
             WHEELS_ELEMENTOR_PLUGIN_URL . 'assets/js/frontend.js',
-            [],
+            ['jquery'],
             WHEELS_ELEMENTOR_VERSION,
             true
         );
+
+        // Localize script for AJAX
+        wp_localize_script('wheels-elementor-frontend', 'wheelsAjax', [
+            'ajaxUrl' => admin_url('admin-ajax.php'),
+            'nonce' => wp_create_nonce('wheels_filter_nonce')
+        ]);
     }
 
     public function load_plugin_textdomain() {

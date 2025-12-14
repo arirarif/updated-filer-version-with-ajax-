@@ -5,6 +5,14 @@ if (!defined('ABSPATH')) {
 
 class Wheels_Elementor_Widget extends \Elementor\Widget_Base {
 
+    public function __construct($data = [], $args = null) {
+        parent::__construct($data, $args);
+
+        // Register AJAX handlers
+        add_action('wp_ajax_wheels_filter_options', [$this, 'ajax_get_filter_options']);
+        add_action('wp_ajax_nopriv_wheels_filter_options', [$this, 'ajax_get_filter_options']);
+    }
+
     public function get_name() {
         return 'wheels_widget';
     }
@@ -188,7 +196,11 @@ class Wheels_Elementor_Widget extends \Elementor\Widget_Base {
                             <div class="search-filter-item">
                                 <div class="search-filter-item__title"><?php echo esc_html($width_label); ?></div>
                                 <div class="search-filter-item__input-field">
-                                    <select name="meta_<?php echo esc_attr($width_field); ?>" id="search-filter-width" class="select searchFormField">
+                                    <select name="meta_<?php echo esc_attr($width_field); ?>"
+                                            id="search-filter-width"
+                                            class="select searchFormField wheels-filter-field"
+                                            data-field-type="width"
+                                            data-field-name="<?php echo esc_attr($width_field); ?>">
                                         <option value=""><?php esc_html_e('Select', 'wheels-elementor-widgets'); ?></option>
                                         <?php if (!empty($width_values)): ?>
                                             <?php foreach ($width_values as $value): ?>
@@ -203,7 +215,11 @@ class Wheels_Elementor_Widget extends \Elementor\Widget_Base {
                             <div class="search-filter-item">
                                 <div class="search-filter-item__title"><?php echo esc_html($height_label); ?></div>
                                 <div class="search-filter-item__input-field">
-                                    <select name="meta_<?php echo esc_attr($height_field); ?>" id="search-filter-profile" class="select searchFormField">
+                                    <select name="meta_<?php echo esc_attr($height_field); ?>"
+                                            id="search-filter-profile"
+                                            class="select searchFormField wheels-filter-field"
+                                            data-field-type="height"
+                                            data-field-name="<?php echo esc_attr($height_field); ?>">
                                         <option value=""><?php esc_html_e('Select', 'wheels-elementor-widgets'); ?></option>
                                         <?php if (!empty($height_values)): ?>
                                             <?php foreach ($height_values as $value): ?>
@@ -218,7 +234,11 @@ class Wheels_Elementor_Widget extends \Elementor\Widget_Base {
                             <div class="search-filter-item">
                                 <div class="search-filter-item__title"><?php echo esc_html($size_label); ?></div>
                                 <div class="search-filter-item__input-field">
-                                    <select name="meta_<?php echo esc_attr($size_field); ?>" id="search-filter-size" class="select searchFormField">
+                                    <select name="meta_<?php echo esc_attr($size_field); ?>"
+                                            id="search-filter-size"
+                                            class="select searchFormField wheels-filter-field"
+                                            data-field-type="size"
+                                            data-field-name="<?php echo esc_attr($size_field); ?>">
                                         <option value=""><?php esc_html_e('Select', 'wheels-elementor-widgets'); ?></option>
                                         <?php if (!empty($size_values)): ?>
                                             <?php foreach ($size_values as $value): ?>
@@ -233,7 +253,9 @@ class Wheels_Elementor_Widget extends \Elementor\Widget_Base {
                     </div>
 
                     <!-- Season Selector -->
-                    <div class="search-filter-season">
+                    <div class="search-filter-season"
+                         data-field-type="season"
+                         data-field-name="<?php echo esc_attr($season_field); ?>">
                         <?php if (!empty($season_values)): ?>
                             <?php foreach ($season_values as $value): ?>
                                 <?php
@@ -370,6 +392,137 @@ class Wheels_Elementor_Widget extends \Elementor\Widget_Base {
         }
 
         // Sort naturally and re-index array
+        if (!empty($values)) {
+            sort($values, SORT_NATURAL);
+            $values = array_values(array_unique($values));
+        }
+
+        return $values;
+    }
+
+    /**
+     * AJAX handler for getting filtered field options
+     */
+    public function ajax_get_filter_options() {
+        // Verify nonce for security
+        check_ajax_referer('wheels_filter_nonce', 'nonce');
+
+        // Get posted filter values
+        $width = isset($_POST['width']) ? sanitize_text_field($_POST['width']) : '';
+        $height = isset($_POST['height']) ? sanitize_text_field($_POST['height']) : '';
+        $size = isset($_POST['size']) ? sanitize_text_field($_POST['size']) : '';
+        $season = isset($_POST['season']) ? sanitize_text_field($_POST['season']) : '';
+
+        // Get field names
+        $width_field = isset($_POST['width_field']) ? sanitize_text_field($_POST['width_field']) : 'search-filter-width-e9bae7e';
+        $height_field = isset($_POST['height_field']) ? sanitize_text_field($_POST['height_field']) : 'height-search-filter-profile-e9bae7e';
+        $size_field = isset($_POST['size_field']) ? sanitize_text_field($_POST['size_field']) : 'customs-search-filter-size-e9bae7e';
+        $season_field = isset($_POST['season_field']) ? sanitize_text_field($_POST['season_field']) : 'season-summer-e9bae7e';
+
+        // Build filter criteria
+        $filters = [];
+        if (!empty($width)) {
+            $filters[$width_field] = $width;
+        }
+        if (!empty($height)) {
+            $filters[$height_field] = $height;
+        }
+        if (!empty($size)) {
+            $filters[$size_field] = $size;
+        }
+        if (!empty($season)) {
+            $filters[$season_field] = $season;
+        }
+
+        // Get filtered values for each field
+        $response = [
+            'width' => $this->get_filtered_field_values($width_field, $filters, 'width'),
+            'height' => $this->get_filtered_field_values($height_field, $filters, 'height'),
+            'size' => $this->get_filtered_field_values($size_field, $filters, 'size'),
+            'season' => $this->get_filtered_field_values($season_field, $filters, 'season'),
+        ];
+
+        wp_send_json_success($response);
+    }
+
+    /**
+     * Get filtered field values based on current filter selections
+     */
+    private function get_filtered_field_values($field_name, $filters = [], $exclude_field = '') {
+        global $wpdb;
+
+        if (empty($field_name)) {
+            return [];
+        }
+
+        // Build the WHERE clause based on filters
+        $where_clauses = ["p.post_type = 'product'", "p.post_status = 'publish'"];
+        $join_clauses = [];
+        $join_index = 0;
+
+        foreach ($filters as $filter_field => $filter_value) {
+            // Skip the field we're trying to get values for
+            if ($exclude_field && strpos($filter_field, $exclude_field) !== false) {
+                continue;
+            }
+
+            if (!empty($filter_value)) {
+                $join_index++;
+                $alias = "pm{$join_index}";
+                $join_clauses[] = $wpdb->prepare(
+                    "INNER JOIN {$wpdb->postmeta} {$alias} ON p.ID = {$alias}.post_id AND {$alias}.meta_key = %s AND {$alias}.meta_value = %s",
+                    $filter_field,
+                    $filter_value
+                );
+            }
+        }
+
+        // Build the query
+        $joins = implode(' ', $join_clauses);
+        $where = implode(' AND ', $where_clauses);
+
+        $query = "SELECT DISTINCT pm.meta_value
+                  FROM {$wpdb->postmeta} pm
+                  INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+                  {$joins}
+                  WHERE pm.meta_key = %s
+                  AND pm.meta_value != ''
+                  AND pm.meta_value IS NOT NULL
+                  AND {$where}
+                  ORDER BY pm.meta_value ASC";
+
+        $results = $wpdb->get_col($wpdb->prepare($query, $field_name));
+
+        $values = [];
+        if (!empty($results) && is_array($results)) {
+            foreach ($results as $value) {
+                if (empty($value) && $value !== '0' && $value !== 0) {
+                    continue;
+                }
+
+                // Handle serialized arrays
+                if (is_serialized($value)) {
+                    $unserialized = maybe_unserialize($value);
+                    if (is_array($unserialized)) {
+                        foreach ($unserialized as $v) {
+                            $v = trim($v);
+                            if (!empty($v) && !in_array($v, $values, true)) {
+                                $values[] = $v;
+                            }
+                        }
+                    } elseif (!empty($unserialized) && !in_array($unserialized, $values, true)) {
+                        $values[] = $unserialized;
+                    }
+                } else {
+                    $value = trim($value);
+                    if (!in_array($value, $values, true)) {
+                        $values[] = $value;
+                    }
+                }
+            }
+        }
+
+        // Sort and clean up
         if (!empty($values)) {
             sort($values, SORT_NATURAL);
             $values = array_values(array_unique($values));
